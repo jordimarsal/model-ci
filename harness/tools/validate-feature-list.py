@@ -103,6 +103,47 @@ def _require_done_approval(fname: object, fid: object, at: str, err: "Callable[[
         )
 
 
+def _register_feature(
+    feat: object, at: str, names: set[str], err: "Callable[[str, str, str], None]"
+) -> str | None:
+    """Record the feature name; return its `part_of` reference when one is declared."""
+    if not isinstance(feat, dict):
+        return None
+    fname = feat.get("name")
+    if isinstance(fname, str) and NAME_RE.match(fname):
+        names.add(fname)
+    ref = feat.get("part_of")
+    if ref is None:
+        return None
+    if not isinstance(ref, str) or not ref:
+        err(f"{at}.part_of", "invalid_type", "part_of must be a non-empty string")
+        return None
+    return ref
+
+
+def _check_part_of_refs(
+    part_of_refs: list[tuple[str, str]], names: set[str], err: "Callable[[str, str, str], None]"
+) -> None:
+    """Every `part_of` must name a feature declared in the same document."""
+    for at, ref in part_of_refs:
+        if ref not in names:
+            err(
+                f"{at}.part_of",
+                "unknown_part_of",
+                f"part_of '{ref}' does not match any feature name",
+            )
+
+
+def _check_single_in_progress(in_progress: int, err: "Callable[[str, str, str], None]") -> None:
+    """Invariant I1: at most one feature may be in_progress."""
+    if in_progress > 1:
+        err(
+            "features",
+            "invariant_I1",
+            f"at most one feature may be in_progress (found {in_progress})",
+        )
+
+
 def _validate_features(data: "dict[str, object]", err: "Callable[[str, str, str], None]") -> None:
     features = data.get("features")
     if not isinstance(features, list):
@@ -115,33 +156,15 @@ def _validate_features(data: "dict[str, object]", err: "Callable[[str, str, str]
     for i, feat in enumerate(features):
         at = f"features[{i}]"
         status = _validate_feature(feat, at, seen_ids, err)
-        if isinstance(feat, dict):
-            fname = feat.get("name")
-            if isinstance(fname, str) and NAME_RE.match(fname):
-                names.add(fname)
-            ref = feat.get("part_of")
-            if ref is not None:
-                if not isinstance(ref, str) or not ref:
-                    err(f"{at}.part_of", "invalid_type", "part_of must be a non-empty string")
-                else:
-                    part_of_refs.append((at, ref))
+        ref = _register_feature(feat, at, names, err)
+        if ref is not None:
+            part_of_refs.append((at, ref))
         if status == "in_progress":
             in_progress += 1
         if status == "done" and isinstance(feat, dict):
             _require_done_approval(feat.get("name"), feat.get("id"), at, err)
-    for at, ref in part_of_refs:
-        if ref not in names:
-            err(
-                f"{at}.part_of",
-                "unknown_part_of",
-                f"part_of '{ref}' does not match any feature name",
-            )
-    if in_progress > 1:
-        err(
-            "features",
-            "invariant_I1",
-            f"at most one feature may be in_progress (found {in_progress})",
-        )
+    _check_part_of_refs(part_of_refs, names, err)
+    _check_single_in_progress(in_progress, err)
 
 
 def _validate_document(data: object, err: "Callable[[str, str, str], None]") -> None:

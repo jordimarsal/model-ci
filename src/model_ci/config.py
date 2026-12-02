@@ -30,8 +30,13 @@ def load_config(path: str | Path) -> dict[str, Any]:
     except tomllib.TOMLDecodeError as exc:
         raise ConfigError(f"invalid TOML in {p}: {exc}") from exc
 
-    # Validate engines
-    engines_raw = raw.get("engines", {})
+    engines = _parse_engines(raw.get("engines", {}))
+    models = _parse_models(raw.get("models", []))
+    return {"engines": engines, "models": models}
+
+
+def _parse_engines(engines_raw: Any) -> dict[str, dict[str, str]]:
+    """Validate [engines.*]: at least one engine, each with a string repo and ref."""
     if not isinstance(engines_raw, dict) or len(engines_raw) == 0:
         raise ConfigError("config must define at least one engine under [engines.*]")
 
@@ -46,9 +51,11 @@ def load_config(path: str | Path) -> dict[str, Any]:
         if not isinstance(ref, str):
             raise ConfigError(f"[engines.{name}].ref must be a string")
         engines[name] = {"repo": repo, "ref": ref}
+    return engines
 
-    # Validate models (optional)
-    models_raw = raw.get("models", [])
+
+def _parse_models(models_raw: Any) -> list[dict[str, str]]:
+    """Validate the optional `models` array of tables, each with a string repo."""
     if not isinstance(models_raw, list):
         raise ConfigError("'models' must be an array of tables")
 
@@ -60,5 +67,4 @@ def load_config(path: str | Path) -> dict[str, Any]:
         if not repo or not isinstance(repo, str):
             raise ConfigError(f"models[{i}].repo is required and must be a string")
         models.append({"repo": repo})
-
-    return {"engines": engines, "models": models}
+    return models
